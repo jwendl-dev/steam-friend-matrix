@@ -1,0 +1,140 @@
+name: Reference - Validate and Deploy Bicep
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bicep-production
+  cancel-in-progress: false
+
+env:
+  BICEP_PARAMETERS: deploy/bicep/prod.bicepparam
+  BICEP_VERSION: "0.48.1"
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  DEPLOYMENT_NAME: bicep-${{ github.run_id }}-${{ github.run_attempt }}
+
+# See deployment-setup.example.md for environment protection and OIDC prerequisites.
+jobs:
+  preview:
+    name: Validate and preview
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: preview
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout deployment commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Pin Bicep and compile the parameter profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version "v$BICEP_VERSION"
+          az bicep build-params --file "$BICEP_PARAMETERS" --stdout > /dev/null
+
+      - name: Login with preview identity
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Validate Bicep
+        shell: bash
+        run: |
+          set -euo pipefail
+          az deployment group validate \
+            --name "$DEPLOYMENT_NAME" \
+            --subscription "$AZURE_SUBSCRIPTION_ID" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --parameters "$BICEP_PARAMETERS" \
+            --validation-level ProviderNoRbac \
+            --output none
+
+      - name: Log proposed changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          az deployment group what-if \
+            --name "$DEPLOYMENT_NAME" \
+            --subscription "$AZURE_SUBSCRIPTION_ID" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --parameters "$BICEP_PARAMETERS" \
+            --validation-level ProviderNoRbac
+          {
+            echo '### Bicep preview ready for review'
+            echo 'Review the Log proposed changes step, including diagnostics, before approving production.'
+            echo 'Do not approve incomplete, unsupported, or unexpected changes.'
+            printf 'Commit: `%s`\nDeployment: `%s`\n' "$GITHUB_SHA" "$DEPLOYMENT_NAME"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy approved commit
+    needs: preview
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout deployment commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Pin the Bicep compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version "v$BICEP_VERSION"
+
+      - name: Login with deployment identity
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Validate deployment permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          az deployment group validate \
+            --name "$DEPLOYMENT_NAME" \
+            --subscription "$AZURE_SUBSCRIPTION_ID" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --parameters "$BICEP_PARAMETERS" \
+            --validation-level Provider \
+            --output none
+
+      - name: Deploy Bicep
+        shell: bash
+        run: |
+          set -euo pipefail
+          az deployment group create \
+            --name "$DEPLOYMENT_NAME" \
+            --subscription "$AZURE_SUBSCRIPTION_ID" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --parameters "$BICEP_PARAMETERS" \
+            --validation-level Provider \
+            --output none
+          {
+            echo '### ARM deployment succeeded'
+            printf 'Commit: `%s`\nDeployment: `%s`\n' "$GITHUB_SHA" "$DEPLOYMENT_NAME"
+            echo 'Provisioning success does not prove application health.'
+          } >> "$GITHUB_STEP_SUMMARY"
