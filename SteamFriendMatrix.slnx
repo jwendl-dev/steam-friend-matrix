@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SteamFriendMatrix.Cli/SteamFriendMatrix.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SteamFriendMatrix.Cli.Tests/SteamFriendMatrix.Cli.Tests.csproj" />
+  </Folder>
+</Solution>
