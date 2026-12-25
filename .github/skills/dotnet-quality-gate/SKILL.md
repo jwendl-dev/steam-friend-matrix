@@ -1,7 +1,7 @@
 ---
 name: dotnet-quality-gate
 description: Runs the mandatory repository .NET quality gate with verification, safe targeted formatting, NuGet vulnerability auditing, build, and unit-test stages. Use before reporting completion or creating or updating a pull request when changes include C# source, .NET project or solution files, or a relevant .editorconfig.
-compatibility: Requires the .NET SDK and PowerShell on Windows; run from the mai-training-project repository root.
+compatibility: Requires the .NET SDK and PowerShell on Windows.
 ---
 
 # .NET quality gate
@@ -49,7 +49,7 @@ Do not run this gate for a documentation-only or other non-.NET change set.
 Run:
 
 ```powershell
-dotnet format .\mai-training-project.slnx --verify-no-changes --severity info --verbosity diagnostic
+dotnet format .\*.slnx --verify-no-changes --severity info --verbosity diagnostic
 ```
 
 If verification succeeds, continue to the vulnerability-audit stage.
@@ -85,7 +85,7 @@ disposable worktree or copy, never in the primary working tree.
    task-owned path requiring repair through `--include`:
 
    ```powershell
-   dotnet format .\mai-training-project.slnx --include <task-owned-path-1> <task-owned-path-2> --severity info --verbosity diagnostic
+   dotnet format .\*.slnx --include <task-owned-path-1> <task-owned-path-2> --severity info --verbosity diagnostic
    ```
 
    Use repository-relative paths and include no file that was not explicitly identified as
@@ -110,7 +110,7 @@ After formatting:
 7. Re-run full-solution verification in the primary working tree:
 
    ```powershell
-   dotnet format .\mai-training-project.slnx --verify-no-changes --severity info --verbosity diagnostic
+   dotnet format .\*.slnx --verify-no-changes --severity info --verbosity diagnostic
    ```
 
 If the second verification fails or is cancelled, stop. There is no second formatting attempt.
@@ -122,7 +122,7 @@ Run:
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$auditJson = dotnet package list --project .\mai-training-project.slnx --vulnerable --include-transitive --format json --output-version 1
+$auditJson = dotnet package list --project .\*.slnx --vulnerable --include-transitive --format json --output-version 1
 if ($LASTEXITCODE -ne 0) {
 	exit $LASTEXITCODE
 }
